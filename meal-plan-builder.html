@@ -384,10 +384,10 @@ Enable Peak Week Protocol for this client
 </div>
 
 <!-- 9. Reverse Diet Schedule (read-only — enabled/edited in Admin) -->
-<div class="section" id="rd-builder-section" style="display:none;">
+<div class="section" id="rd-builder-section">
 <h3>9. Reverse Diet Schedule <span style="font-size:11px;font-weight:400;color:var(--muted);text-transform:none;letter-spacing:0;">(set in Admin — read-only here)</span></h3>
-<div style="font-size:12px;color:var(--muted);margin-bottom:14px;line-height:1.6;">This client's Tracking Method is set to Reverse Diet in Admin, so their weekly schedule shows here automatically. To change the schedule, go to Admin → Macro Targets → Reverse Diet.</div>
-<div id="rd-builder-status" style="font-size:13px;font-weight:800;color:var(--gold);margin-bottom:12px;"></div>
+<div style="font-size:12px;color:var(--muted);margin-bottom:14px;line-height:1.6;">When the selected client's Tracking Method is set to Reverse Diet in Admin, their weekly schedule shows here automatically. To change the schedule, go to Admin → Macro Targets → Reverse Diet.</div>
+<div id="rd-builder-status" style="font-size:13px;font-weight:800;color:var(--muted);margin-bottom:12px;line-height:1.6;">Select a client above to see their Reverse Diet schedule.</div>
 <div id="rd-builder-weeks"></div>
 </div>
 
@@ -846,14 +846,32 @@ function getReverseDietWeekInfoBuilder(rd){
 function renderReverseDietBuilderSection(){
   const section=document.getElementById('rd-builder-section');
   if(!section) return;
+  const statusEl=document.getElementById('rd-builder-status');
+  const weeksEl=document.getElementById('rd-builder-weeks');
   const rd=selectedClient?.reverse_diet;
-  if(!selectedClient || selectedClient.tracking_method!=='reverse_diet' || !rd?.weeks?.length){
-    section.style.display='none';
+  // Section is always visible so it never looks "missing" — when it doesn't apply, say exactly why.
+  if(!selectedClient){
+    statusEl.style.color='var(--muted)';
+    statusEl.textContent='Select a client above to see their Reverse Diet schedule.';
+    weeksEl.innerHTML='';
     return;
   }
-  section.style.display='block';
+  if(selectedClient.tracking_method!=='reverse_diet'){
+    const methodLabel=selectedClient.tracking_method==='zigzag'?'Zig Zag':'Standard';
+    statusEl.style.color='var(--muted)';
+    statusEl.textContent=`${selectedClient.name} is not on a Reverse Diet — their Tracking Method in Admin is ${methodLabel}. To start one: Admin → Macro Targets → Tracking Method → Reverse Diet, then generate the weeks and save.`;
+    weeksEl.innerHTML='';
+    return;
+  }
+  if(!rd?.weeks?.length){
+    statusEl.style.color='var(--muted)';
+    statusEl.textContent=`${selectedClient.name} is set to Reverse Diet in Admin, but no weekly schedule has been generated yet. Go to Admin → Macro Targets → Reverse Diet, generate the weeks, and save.`;
+    weeksEl.innerHTML='';
+    return;
+  }
+  statusEl.style.color='var(--gold)';
   const info2=getReverseDietWeekInfoBuilder(rd);
-  document.getElementById('rd-builder-status').textContent=`📈 Currently: Week ${info2.weekIndex+1} of ${info2.totalWeeks}`;
+  statusEl.textContent=`📈 Currently: Week ${info2.weekIndex+1} of ${info2.totalWeeks}`;
   const startDate=rd.startDate;
   document.getElementById('rd-builder-weeks').innerHTML=rd.weeks.map((w,i)=>{
     let dateLabel='';
@@ -872,7 +890,7 @@ function onClientSelect(){
   const id=document.getElementById('client-select').value;
   selectedClient=allClients.find(c=>c.id===id)||null;
   const info=document.getElementById('client-info');
-  if(!selectedClient){info.style.display='none';return;}
+  if(!selectedClient){info.style.display='none';renderReverseDietBuilderSection();return;}
   // Show correct macros based on tracking method
   let displayLabel = '';
   let m = {};
