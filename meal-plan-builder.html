@@ -5,12 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>SMN — Meal Plan Builder</title>
 <script>
-const FIREBASE_CONFIG={apiKey:"AIzaSyCLUo020Q7A9S_PCM0mti7E-0-SflNIRy8",authDomain:"see-me-now-fitness.firebaseapp.com",projectId:"see-me-now-fitness",storageBucket:"see-me-now-fitness.firebasestorage.app",messagingSenderId:"505059193724",appId:"1:505059193724:web:704a12cbd0a55592612af9"};
-const ADMIN_PASSWORD="seemenow2026";
+const FIREBASE_CONFIG={apiKey:"AIzaSyCLUoO2OQ7A9S_PCM0mti7E-0-SflNIRy8",authDomain:"see-me-now-fitness.firebaseapp.com",projectId:"see-me-now-fitness",storageBucket:"see-me-now-fitness.firebasestorage.app",messagingSenderId:"505059193724",appId:"1:505059193724:web:704a12cbd0a55592612af9"};
 const USDA_KEY="aLAQ0gLcU06f7ZeHlpt28KzKnK6TxsQ3DWFFzJve";
 </script>
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
 <style>
 :root{--black:#0a0a0a;--dark:#111111;--card:#181818;--border:#2a2a2a;--gold:#C9A84C;--gold-d:#8a6f2e;--white:#f5f5f5;--muted:#888;--green:#4caf76;--red:#e05c5c;--blue:#4c8fe0;--radius:12px;}
 *{box-sizing:border-box;margin:0;padding:0;}
@@ -88,9 +88,10 @@ body{background:var(--black);color:var(--white);font-family:'Helvetica Neue',Ari
 <div class="login-box">
 <h1>SMN Plan Builder</h1>
 <p>Coach access only</p>
-<input type="password" id="pw-input" placeholder="Password" onkeydown="if(event.key==='Enter')checkLogin()">
+<input type="email" id="email-input" placeholder="Email" autocomplete="username" style="width:100%;margin-bottom:10px;" onkeydown="if(event.key==='Enter')checkLogin()">
+<input type="password" id="pw-input" placeholder="Password" autocomplete="current-password" onkeydown="if(event.key==='Enter')checkLogin()">
 <button onclick="checkLogin()">Enter</button>
-<div class="login-error" id="login-error">Wrong password</div>
+<div class="login-error" id="login-error">Sign-in failed</div>
 </div>
 </div>
 
@@ -792,29 +793,40 @@ const BT_FOODS={
 const BT_DESCS={unknown:'Showing general Blueprint approved foods.',O:'🔴 Type O — High protein, lean meats, fish, vegetables. Limit grains and dairy.',A:'🟢 Type A — Plant-based proteins, poultry, and fish. Structured diet.',B:'🔵 Type B — Balanced omnivore. Lamb, fish, dairy, and most vegetables.',AB:'🟡 Type AB — Mix of A and B. Tofu, seafood, dairy, and greens.'};
 
 // ── LOGIN ──
+// Real Firebase Authentication — the same coach login as the Admin page. If you're already signed in to Admin,
+// this page opens automatically (the sign-in is shared between the two pages).
+try{ if(!firebase.apps.length) firebase.initializeApp(FIREBASE_CONFIG); db=firebase.firestore(); }catch(e){ console.error('Firebase init failed',e); }
+
 function checkLogin(){
+  const email=document.getElementById('email-input').value.trim();
   const pw=document.getElementById('pw-input').value;
-  if(pw===ADMIN_PASSWORD){
-    sessionStorage.setItem('smn_admin_auth','1');
-    showApp();
-  } else {
-    document.getElementById('login-error').style.display='block';
-  }
+  const err=document.getElementById('login-error');
+  err.style.display='none';
+  if(!email||!pw){ err.textContent='Enter both email and password'; err.style.display='block'; return; }
+  firebase.auth().signInWithEmailAndPassword(email,pw).catch(e=>{
+    err.textContent='Sign-in failed: '+(e.code||e.message); err.style.display='block';
+  });
 }
 
+let appStarted=false;
 function showApp(){
   document.getElementById('login-screen').style.display='none';
   document.getElementById('app').style.display='block';
   initApp();
 }
 
-// Auto-login if session exists
-if(sessionStorage.getItem('smn_admin_auth')==='1'){
-  document.addEventListener('DOMContentLoaded', showApp);
-}
+firebase.auth().onAuthStateChanged(function(user){
+  if(user){
+    if(!appStarted){ appStarted=true; showApp(); }
+  } else {
+    appStarted=false;
+    document.getElementById('login-screen').style.display='flex';
+    document.getElementById('app').style.display='none';
+  }
+});
 
 async function initApp(){
-  try{firebase.initializeApp(FIREBASE_CONFIG);db=firebase.firestore();}catch(e){}
+  if(!db){ try{db=firebase.firestore();}catch(e){} }
   await loadClients();
   initMeals(5);
   initApprovedFoods('unknown');
