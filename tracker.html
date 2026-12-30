@@ -303,6 +303,17 @@ select option{background:var(--dark);}
 </div>
 </div>
 
+<!-- ACCESS ENDED / ACCOUNT NOT FOUND SCREEN (shown for archived or deleted clients) -->
+<div id="access-blocked-screen" style="position:fixed;inset:0;background:var(--black);z-index:600;align-items:center;justify-content:center;padding:24px;display:none;">
+  <div style="width:100%;max-width:360px;text-align:center;">
+    <img src="https://seemenowfitness.github.io/see-me-now-fitness/logo.png" alt="See Me Now Fitness" style="height:64px;width:auto;object-fit:contain;margin-bottom:16px;">
+    <div id="access-blocked-title" style="font-family:'Anton',sans-serif;font-size:26px;background:var(--brand-gradient);-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text;letter-spacing:0.06em;margin-bottom:12px;"></div>
+    <div id="access-blocked-msg" style="font-size:14px;color:var(--muted);line-height:1.6;margin-bottom:24px;"></div>
+    <a href="sms:+13464449080" style="display:block;width:100%;padding:13px;background:var(--gold);color:var(--black);border-radius:8px;font-family:'Anton',sans-serif;font-size:15px;letter-spacing:0.08em;text-decoration:none;margin-bottom:10px;">TEXT COACH CHARLES</a>
+    <button onclick="accessBlockedSignOut()" style="width:100%;padding:11px;background:none;color:var(--muted);border:1px solid var(--border);border-radius:8px;font-size:13px;font-weight:700;cursor:pointer;">Sign out</button>
+  </div>
+</div>
+
 <div id="app">
 <div id="header">
 <div style="display:flex;align-items:center;gap:8px;">
@@ -952,10 +963,27 @@ function fsVal(v){if(v.stringValue!==undefined)return v.stringValue;if(v.integer
 function toFields(obj){const f={};for(const[k,v]of Object.entries(obj))f[k]=toFV(v);return f;}
 function toFV(v){if(v===null||v===undefined)return{nullValue:null};if(typeof v==='boolean')return{booleanValue:v};if(typeof v==='number')return Number.isInteger(v)?{integerValue:v}:{doubleValue:v};if(typeof v==='string')return{stringValue:v};if(Array.isArray(v))return{arrayValue:{values:v.map(toFV)}};if(typeof v==='object')return{mapValue:{fields:toFields(v)}};return{stringValue:String(v)};}
 
+// ACCESS CONTROL — archived clients and deleted clients cannot use the tracker
+let ACCESS_BLOCKED=false;
+function showAccessBlocked(kind){
+  ACCESS_BLOCKED=true;
+  const archived=(kind==='archived');
+  document.getElementById('access-blocked-title').textContent=archived?'Your access has ended':'Account not found';
+  document.getElementById('access-blocked-msg').textContent=archived
+    ?'Your coaching access with See Me Now Fitness is no longer active. If you think this is a mistake, or you would like to start again, text Coach Charles.'
+    :'We could not find this account. It may have been removed, or your link may be out of date. Text Coach Charles and he will sort it out.';
+  if(!archived){try{if(localStorage.getItem('smn_client_id')===CLIENT_ID)localStorage.removeItem('smn_client_id');}catch(e){}}
+  const login=document.getElementById('email-login-screen');if(login)login.style.display='none';
+  const app=document.getElementById('app');if(app)app.style.display='none';
+  document.getElementById('access-blocked-screen').style.display='flex';
+}
+function accessBlockedSignOut(){try{localStorage.removeItem('smn_client_id');}catch(e){}location.href=location.pathname;}
+
 // PROFILE
 async function loadClientProfile(){
 if(!CLIENT_ID||CLIENT_ID==='demo'){clientProfile={name:'Demo',tier:'tracker',macros:CALC_MACROS||{protein:180,carbs:200,fat:60,calories:2020},bmr_inputs:{weight_lbs:180,height_cm:178,age:28,gender:'male'}};}
-else{try{clientProfile=(await fsGet(`clients/${CLIENT_ID}`))||defProfile();}catch(e){clientProfile=defProfile();}}
+else{try{const prof=await fsGet(`clients/${CLIENT_ID}`);if(!prof){showAccessBlocked('missing');return;}clientProfile=prof;}catch(e){if(String(e&&e.message)==='404'){showAccessBlocked('missing');return;}clientProfile=defProfile();}
+if(clientProfile.archived===true){showAccessBlocked('archived');return;}}
 if(URL_LANG_OVERRIDE==='en'||URL_LANG_OVERRIDE==='es'){clientProfile.language=URL_LANG_OVERRIDE;}
 applyTierUI();
 renderGreetingCard();
@@ -2918,7 +2946,7 @@ function saveWater(){
 }
 
 // FIREBASE IO
-async function loadDay(dateKey){updateDateLabel();if(!CLIENT_ID||CLIENT_ID==='demo'){dayData={meals:[],steps:0,workout:{type:null,duration:0,calories:0,notes:''},workouts:[],weight:null,water:0,workout_plan_notes:'',meal_plan_notes:''};renderToday();renderMealLog();return;}try{const d=await fsGet(`clients/${CLIENT_ID}/days/${dateKey}`);dayData=d?{meals:d.meals||[],steps:d.steps||0,workout:d.workout||{type:null,duration:0,calories:0,notes:''},workouts:d.workouts||[],weight:d.weight||null,water:d.water||0,target_macros:d.target_macros||null,target_day_type:d.target_day_type||null,target_step_goal:d.target_step_goal||null,target_water_goal:d.target_water_goal||null,workout_plan_notes:d.workout_plan_notes||'',meal_plan_notes:d.meal_plan_notes||''}:{meals:[],steps:0,workout:{type:null,duration:0,calories:0,notes:''},workouts:[],weight:null,water:0,workout_plan_notes:'',meal_plan_notes:''};}catch(e){dayData={meals:[],steps:0,workout:{type:null,duration:0,calories:0,notes:''},workouts:[],weight:null,water:0,workout_plan_notes:'',meal_plan_notes:''};}renderToday();renderMealLog();}
+async function loadDay(dateKey){if(ACCESS_BLOCKED)return;updateDateLabel();if(!CLIENT_ID||CLIENT_ID==='demo'){dayData={meals:[],steps:0,workout:{type:null,duration:0,calories:0,notes:''},workouts:[],weight:null,water:0,workout_plan_notes:'',meal_plan_notes:''};renderToday();renderMealLog();return;}try{const d=await fsGet(`clients/${CLIENT_ID}/days/${dateKey}`);dayData=d?{meals:d.meals||[],steps:d.steps||0,workout:d.workout||{type:null,duration:0,calories:0,notes:''},workouts:d.workouts||[],weight:d.weight||null,water:d.water||0,target_macros:d.target_macros||null,target_day_type:d.target_day_type||null,target_step_goal:d.target_step_goal||null,target_water_goal:d.target_water_goal||null,workout_plan_notes:d.workout_plan_notes||'',meal_plan_notes:d.meal_plan_notes||''}:{meals:[],steps:0,workout:{type:null,duration:0,calories:0,notes:''},workouts:[],weight:null,water:0,workout_plan_notes:'',meal_plan_notes:''};}catch(e){dayData={meals:[],steps:0,workout:{type:null,duration:0,calories:0,notes:''},workouts:[],weight:null,water:0,workout_plan_notes:'',meal_plan_notes:''};}renderToday();renderMealLog();}
 async function saveDay(){
   if(!CLIENT_ID||CLIENT_ID==='demo')return;
   // Freeze this day's target the first time it's saved — so later changes to the client's

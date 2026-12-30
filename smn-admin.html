@@ -213,6 +213,11 @@ a{color:var(--gold);}
 <button class="btn btn-outline" onclick="switchAdminTab('clients',document.querySelectorAll('.admin-tab')[0])">Cancel</button>
 <span class="save-feedback" id="save-feedback">✓ Saved</span>
 </div>
+<div id="edit-danger-row" style="display:none;margin-top:28px;padding-top:16px;border-top:1px solid var(--border);">
+<div style="font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:var(--red);margin-bottom:6px;">Danger zone</div>
+<div style="font-size:12px;color:var(--muted);margin-bottom:10px;line-height:1.5;">Want to remove their access but keep their history? Archive them from the Clients tab instead. Deleting erases everything and cannot be undone.</div>
+<button class="btn btn-red btn-sm" onclick="deleteClientPermanently(selectedClientId)">🗑 Delete client permanently</button>
+</div>
 <div id="notify-section" style="display:none;margin-top:16px;background:#1a1a1a;border:1px solid #333;border-radius:10px;padding:14px;">
 <div style="font-family:'Anton',sans-serif;font-size:12px;letter-spacing:0.1em;color:#C9A84C;margin-bottom:10px;">📱 SEND CLIENT NOTIFICATION</div>
 <div class="field" style="margin-bottom:10px;">
@@ -344,7 +349,7 @@ function toggleArchivedView(){
 
 async function archiveClient(clientId,clientName){
   if(!db)return alert('Firebase not connected.');
-  if(!confirm(`Archive ${clientName}? They'll be hidden from your active client list, but nothing is deleted — you can restore them anytime from "View Archived Clients."`))return;
+  if(!confirm(`Archive ${clientName}?\n\n• Their tracker access is turned OFF right away. If they open their link they'll see "Your access has ended."\n• They're hidden from your active client list.\n• Nothing is deleted. You can restore them anytime from "View Archived Clients" and their access comes back.`))return;
   try{
     await db.collection('clients').doc(clientId).update({archived:true,archived_at:new Date().toISOString()});
     const idx=allClients.findIndex(c=>c.id===clientId);
@@ -362,6 +367,55 @@ async function archiveClient(clientId,clientName){
   }catch(e){alert('Could not archive client.');}
 }
 
+async function deleteSubcollectionDocs(colRef){
+  // Firestore does not delete sub-collections automatically, so remove them in chunks.
+  while(true){
+    const snap=await colRef.limit(400).get();
+    if(snap.empty)break;
+    const batch=db.batch();
+    snap.docs.forEach(d=>batch.delete(d.ref));
+    await batch.commit();
+    if(snap.size<400)break;
+  }
+}
+
+async function deleteClientPermanently(clientId,clientName){
+  if(!db)return alert('Firebase not connected.');
+  if(!clientId)return;
+  const c=allClients.find(x=>x.id===clientId)||{};
+  const label=String(clientName||c.name||'').trim();
+  const expected=label||'DELETE';
+  const typed=prompt(`PERMANENT DELETE\n\nThis erases ${label||'this client'} completely: their profile, meal and workout plans, every daily log, saved foods and meals, and their tracker login. It cannot be undone.\n\nTip: if you only want to remove their access and keep their history, use Archive instead.\n\nTo confirm, type exactly:\n${expected}`);
+  if(typed===null)return;
+  if(typed.trim().toLowerCase()!==expected.toLowerCase()){alert('That did not match, so nothing was deleted.');return;}
+  try{
+    const ref=db.collection('clients').doc(clientId);
+    for(const sub of ['days','my_foods','saved_meals']) await deleteSubcollectionDocs(ref.collection(sub));
+    const k=loginKey(c.email_lower||c.email);
+    if(validLoginKey(k)){
+      const cur=await db.collection('login_index').doc(k).get();
+      if(cur.exists && cur.data().client_id===clientId) await db.collection('login_index').doc(k).delete();
+    }
+    await ref.delete();   // profile last, so a failed attempt can simply be run again
+    allClients=allClients.filter(x=>x.id!==clientId);
+    if(selectedClientId===clientId){
+      selectedClientId=null;
+      ['edit-form','edit-macros','edit-bmr','edit-notes-sec','edit-save-row','notify-section','edit-danger-row'].forEach(id=>{const el=document.getElementById(id);if(el)el.style.display='none';});
+      const hdr=document.getElementById('edit-client-header');
+      if(hdr)hdr.innerHTML='<div style="font-size:13px;color:var(--muted);">Select a client from the Clients tab first.</div>';
+      switchAdminTab('clients',document.querySelectorAll('.admin-tab')[0]);
+    }
+    renderClientList(getVisibleClients());
+    renderArchiveToggleLabel();
+    const msg=document.createElement('div');
+    msg.textContent=`🗑 ${label||'Client'} deleted`;
+    msg.style.cssText='position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:#181818;border:1px solid #e05c5c;color:#e05c5c;padding:10px 20px;border-radius:99px;font-size:13px;font-weight:700;z-index:999;white-space:nowrap;';
+    document.body.appendChild(msg);setTimeout(()=>msg.remove(),2500);
+  }catch(e){
+    alert('Could not finish deleting: '+(e.code||e.message)+'. Some of their data may already be removed. Run Delete again to finish.');
+  }
+}
+
 async function unarchiveClient(clientId,clientName){
   if(!db)return alert('Firebase not connected.');
   try{
@@ -371,7 +425,7 @@ async function unarchiveClient(clientId,clientName){
     renderClientList(getVisibleClients());
     renderArchiveToggleLabel();
     const msg=document.createElement('div');
-    msg.textContent=`✓ ${clientName} restored to active clients`;
+    msg.textContent=`✓ ${clientName} restored — tracker access is back on`;
     msg.style.cssText='position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:#181818;border:1px solid #4caf76;color:#4caf76;padding:10px 20px;border-radius:99px;font-size:13px;font-weight:700;z-index:999;white-space:nowrap;';
     document.body.appendChild(msg);setTimeout(()=>msg.remove(),2500);
   }catch(e){alert('Could not restore client.');}
@@ -503,6 +557,7 @@ function renderClientList(clients){
         <span class="tier-pill ${tc[c.tier]||'tier-tracker'}">${tn[c.tier]||c.tier}</span>
         ${showArchivedView ? `
         <button class="btn btn-sm" style="background:rgba(76,175,118,0.15);color:var(--green);border:1px solid rgba(76,175,118,0.3);font-size:11px;padding:5px 10px;" onclick="event.stopPropagation();unarchiveClient('${c.id}','${(c.name||'').replace(/'/g,"\\'")}')">↺ Restore</button>
+        <button class="btn btn-sm btn-red" style="font-size:11px;padding:5px 10px;" onclick="event.stopPropagation();deleteClientPermanently('${c.id}','${(c.name||'').replace(/'/g,"\\'")}')">🗑 Delete</button>
         ` : `
         <div style="display:flex;gap:6px;">
           <button class="btn btn-sm" style="background:rgba(76,175,118,0.15);color:var(--green);border:1px solid rgba(76,175,118,0.3);font-size:11px;padding:5px 10px;" onclick="event.stopPropagation();incrementCheckin('${c.id}','${c.name}')">✓ Check In</button>
@@ -820,7 +875,7 @@ async function loadClientIntoForm(id){
   document.getElementById('e-checkin-streak').value=client.checkin_streak||0;document.getElementById('e-checkin-schedule').value=client.checkin_schedule||'biweekly';
   document.getElementById('e-notes').value=client.notes||'';
   document.getElementById('e-health-considerations').value=client.health_considerations||'';
-  ['edit-form','edit-macros','edit-bmr','edit-notes-sec','edit-save-row','notify-section'].forEach(id=>document.getElementById(id).style.display='');
+  ['edit-form','edit-macros','edit-bmr','edit-notes-sec','edit-save-row','notify-section','edit-danger-row'].forEach(id=>document.getElementById(id).style.display='');
   updateTierFields();calcBMRPreview();
   const link=`https://seemenowfitness.github.io/see-me-now-fitness/tracker.html?client=${id}`;
   document.getElementById('tracker-link-display').textContent=link;document.getElementById('tracker-link-section').style.display='';
