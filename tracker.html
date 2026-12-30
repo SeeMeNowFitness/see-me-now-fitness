@@ -887,7 +887,7 @@ function handleUpdateBannerTap() {
   dismissUpdateBanner();
   // Clear has_update flag in Firestore so banner doesn't show again
   if (CLIENT_ID && CLIENT_ID !== 'demo') {
-    try { fsSet(`clients/${CLIENT_ID}`, { ...clientProfile, has_update: false, update_message: '' }); } catch(e) {}
+    try { fsUpdate(`clients/${CLIENT_ID}`, { has_update: false, update_message: '' }); } catch(e) {}
   }
 }
 
@@ -895,7 +895,7 @@ function dismissUpdateBanner() {
   const banner = document.getElementById('coach-update-banner');
   if (banner) banner.style.display = 'none';
   if (CLIENT_ID && CLIENT_ID !== 'demo' && clientProfile) {
-    try { fsSet(`clients/${CLIENT_ID}`, { ...clientProfile, has_update: false, update_message: '' }); } catch(e) {}
+    try { fsUpdate(`clients/${CLIENT_ID}`, { has_update: false, update_message: '' }); } catch(e) {}
   }
 }
 
@@ -939,6 +939,13 @@ function updateDateLabel(){document.getElementById('date-label').textContent=fri
 const FB=`https://firestore.googleapis.com/v1/projects/${FIREBASE_CONFIG.projectId}/databases/(default)/documents`;
 async function fsGet(p){const r=await fetch(`${FB}/${p}?key=${FIREBASE_CONFIG.apiKey}`);if(!r.ok)throw new Error(r.status);return fsDoc(await r.json());}
 async function fsSet(p,data){await fetch(`${FB}/${p}?key=${FIREBASE_CONFIG.apiKey}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({fields:toFields(data)})});}
+// Field-masked update: changes ONLY the keys you pass and leaves every other field on the document alone.
+// (fsSet above has no mask, so Firestore REPLACES the whole document with exactly what it's given.)
+async function fsUpdate(p,data){
+  const mask=Object.keys(data).map(k=>'updateMask.fieldPaths='+encodeURIComponent('`'+k+'`')).join('&');
+  const r=await fetch(`${FB}/${p}?key=${FIREBASE_CONFIG.apiKey}&${mask}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({fields:toFields(data)})});
+  if(!r.ok)throw new Error('fsUpdate '+r.status);
+}
 async function fsList(col){const r=await fetch(`${FB}/${col}?key=${FIREBASE_CONFIG.apiKey}`);if(!r.ok)throw new Error(r.status);const d=await r.json();return(d.documents||[]).map(doc=>({id:doc.name.split('/').pop(),...fsDoc(doc)}));}
 function fsDoc(doc){if(!doc.fields)return null;const o={};for(const[k,v]of Object.entries(doc.fields))o[k]=fsVal(v);return o;}
 function fsVal(v){if(v.stringValue!==undefined)return v.stringValue;if(v.integerValue!==undefined)return parseInt(v.integerValue);if(v.doubleValue!==undefined)return parseFloat(v.doubleValue);if(v.booleanValue!==undefined)return v.booleanValue;if(v.nullValue!==undefined)return null;if(v.mapValue)return fsDoc(v.mapValue);if(v.arrayValue)return(v.arrayValue.values||[]).map(fsVal);return null;}
@@ -1085,7 +1092,7 @@ if(tier==='contest_prep'&&clientProfile.show_date){
   }
 }
 if(tier==='inperson'){const rem=(clientProfile.sessions_purchased||0)-(clientProfile.sessions_used||0);document.getElementById('sessions-remaining').textContent=rem;if(rem<=3)document.getElementById('renew-prompt').style.display='block';if(clientProfile.next_session)document.getElementById('next-session-label').textContent='Next: '+clientProfile.next_session;}
-if(tier==='lifestyle'){const lc=clientProfile.last_checkin_date?new Date(clientProfile.last_checkin_date):null,ds=lc?Math.floor((new Date()-lc)/86400000):999;if(clientProfile.checkin_streak>0&&ds>=7){fsSet('clients/'+CLIENT_ID,{checkin_streak:0,last_checkin_date:null});clientProfile.checkin_streak=0;}document.getElementById('streak-count').textContent=clientProfile.checkin_streak||0;}
+if(tier==='lifestyle'){const lc=clientProfile.last_checkin_date?new Date(clientProfile.last_checkin_date):null,ds=lc?Math.floor((new Date()-lc)/86400000):999;if(clientProfile.checkin_streak>0&&ds>=7){fsUpdate('clients/'+CLIENT_ID,{checkin_streak:0,last_checkin_date:null});clientProfile.checkin_streak=0;}document.getElementById('streak-count').textContent=clientProfile.checkin_streak||0;}
 const tl={contest_prep:['🏆 Contest Prep','Precise tracking. Weigh everything.'],lifestyle:['⚡ Online Lifestyle','Recipes filtered for your remaining macros.'],inperson:['💪 In-Person','Session tracking active.'],tracker:['📊 Standalone Tracker','Upgrade for Blueprint Approved meals & coaching.']};
 const t=tl[tier]||tl['tracker'];document.getElementById('recipes-tier-label').textContent=t[0];document.getElementById('recipes-tier-sub').textContent=t[1];
 }
@@ -2854,7 +2861,7 @@ async function saveOwnGoals(){
   clientProfile.step_goal=stepGoal;
   clientProfile.water_goal=waterGoal;
   if(CLIENT_ID && CLIENT_ID!=='demo'){
-    try{ await fsSet(`clients/${CLIENT_ID}`,{...clientProfile}); }catch(e){}
+    try{ await fsUpdate(`clients/${CLIENT_ID}`,{step_goal:stepGoal,water_goal:waterGoal}); }catch(e){}
   }
   closeModal('modal-goals');
   renderActivityBars();
@@ -2891,7 +2898,7 @@ async function saveOwnMacros(){
   // so it should take effect immediately rather than waiting until tomorrow.
   if(dayData && dayData.target_macros){ dayData.target_macros=clientProfile.macros; saveDay(); }
   if(CLIENT_ID && CLIENT_ID!=='demo'){
-    try{ await fsSet(`clients/${CLIENT_ID}`,{...clientProfile}); }catch(e){}
+    try{ await fsUpdate(`clients/${CLIENT_ID}`,{goal:clientProfile.goal,macros:clientProfile.macros}); }catch(e){}
   }
   closeModal('modal-macros');
   renderToday();
@@ -4739,7 +4746,7 @@ async function togglePeakChecklistItem(i) {
   if (!clientProfile.peak_checklist_checked) clientProfile.peak_checklist_checked = {};
   clientProfile.peak_checklist_checked[i] = !clientProfile.peak_checklist_checked[i];
   if (CLIENT_ID && CLIENT_ID !== 'demo') {
-    try { await fsSet(`clients/${CLIENT_ID}`, {...clientProfile}); } catch(e) {}
+    try { await fsUpdate(`clients/${CLIENT_ID}`, {peak_checklist_checked: clientProfile.peak_checklist_checked}); } catch(e) {}
   }
   renderPeakWeek();
 }
@@ -5136,7 +5143,11 @@ document.getElementById('email-login-screen').style.display='flex';
 }
 
 async function lookupByEmail(email){
-try{const r=await fetch(`${FB}/clients?key=${FIREBASE_CONFIG.apiKey}`);const d=await r.json();const docs=d.documents||[];for(const doc of docs){const data=fsDoc(doc);if(data&&(data.email_lower===email||data.email?.toLowerCase()===email)){return doc.name.split('/').pop();}}return null;}catch(e){return null;}
+// Preferred: direct lookup of login_index/<email> -> client id. No client list is ever downloaded.
+try{const d=await fsGet('login_index/'+encodeURIComponent(email));if(d&&d.client_id)return d.client_id;}catch(e){}
+// Legacy fallback (scans the clients list). Only works while the database still allows listing clients;
+// once the security rules are locked it simply fails and returns null. Remove after login_index is fully rebuilt.
+try{const r=await fetch(`${FB}/clients?pageSize=300&key=${FIREBASE_CONFIG.apiKey}`);if(!r.ok)return null;const d=await r.json();const docs=d.documents||[];for(const doc of docs){const data=fsDoc(doc);if(data&&(data.email_lower===email||data.email?.toLowerCase()===email)){return doc.name.split('/').pop();}}return null;}catch(e){return null;}
 }
 
 async function submitEmailLogin(){
